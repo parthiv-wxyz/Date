@@ -1,7 +1,7 @@
 create extension if not exists pgcrypto;
 
-create type swipe_decision as enum ('like', 'pass', 'super_like');
-create type verification_status as enum ('pending', 'verified', 'rejected');
+create type public.swipe_decision as enum ('like', 'pass', 'super_like');
+create type public.verification_status as enum ('pending', 'verified', 'rejected');
 
 create table public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -24,17 +24,20 @@ create table public.profiles (
   is_paused boolean not null default false,
   verification verification_status not null default 'pending',
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  check (graduation_year between 2000 and 2100)
 );
 
 create table public.swipes (
   id uuid primary key default gen_random_uuid(),
   swiper_id uuid not null references public.profiles(id) on delete cascade,
   swiped_id uuid not null references public.profiles(id) on delete cascade,
-  decision swipe_decision not null,
+  decision public.swipe_decision not null,
   compatibility_score integer not null default 0,
   created_at timestamptz not null default now(),
-  unique (swiper_id, swiped_id)
+  unique (swiper_id, swiped_id),
+  check (swiper_id <> swiped_id),
+  check (compatibility_score between 0 and 100)
 );
 
 create table public.matches (
@@ -45,7 +48,8 @@ create table public.matches (
   matched_at timestamptz not null default now(),
   last_message_at timestamptz,
   unique (user_one, user_two),
-  check (user_one < user_two)
+  check (user_one < user_two),
+  check (status in ('active', 'unmatched', 'blocked'))
 );
 
 create table public.messages (
@@ -54,7 +58,8 @@ create table public.messages (
   sender_id uuid not null references public.profiles(id) on delete cascade,
   body text not null,
   created_at timestamptz not null default now(),
-  read_at timestamptz
+  read_at timestamptz,
+  check (char_length(btrim(body)) between 1 and 2000)
 );
 
 create table public.reports (
@@ -63,8 +68,25 @@ create table public.reports (
   reported_id uuid not null references public.profiles(id) on delete cascade,
   reason text not null,
   notes text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  check (reporter_id <> reported_id),
+  check (char_length(btrim(reason)) between 1 and 200)
 );
+
+create index profiles_discovery_idx
+  on public.profiles (college_name, is_visible, is_paused);
+create index profiles_interests_idx
+  on public.profiles using gin (interests);
+create index swipes_received_idx
+  on public.swipes (swiped_id, decision);
+create index matches_user_one_activity_idx
+  on public.matches (user_one, last_message_at desc nulls last);
+create index matches_user_two_activity_idx
+  on public.matches (user_two, last_message_at desc nulls last);
+create index messages_match_timeline_idx
+  on public.messages (match_id, created_at desc);
+create index reports_reported_idx
+  on public.reports (reported_id, created_at desc);
 
 alter table public.profiles enable row level security;
 alter table public.swipes enable row level security;
@@ -78,20 +100,20 @@ create policy "Public visible profiles are discoverable"
 
 create policy "Students can manage their own profile"
   on public.profiles for all
-  using (auth.uid() = id)
-  with check (auth.uid() = id);
+  using ((select auth.uid()) = id)
+  with check ((select auth.uid()) = id);
 
 create policy "Students can create their own swipes"
   on public.swipes for insert
-  with check (auth.uid() = swiper_id);
+  with check ((select auth.uid()) = swiper_id);
 
 create policy "Students can read swipes they made"
   on public.swipes for select
-  using (auth.uid() = swiper_id);
+  using ((select auth.uid()) = swiper_id);
 
 create policy "Matched students can see their matches"
   on public.matches for select
-  using (auth.uid() = user_one or auth.uid() = user_two);
+  using ((select auth.uid()) = user_one or (select auth.uid()) = user_two);
 
 create policy "Matched students can read messages"
   on public.messages for select
@@ -99,29 +121,46 @@ create policy "Matched students can read messages"
     exists (
       select 1 from public.matches
       where matches.id = messages.match_id
-      and (matches.user_one = auth.uid() or matches.user_two = auth.uid())
+      and (matches.user_one = (select auth.uid()) or matches.user_two = (select auth.uid()))
     )
   );
 
 create policy "Matched students can send messages"
   on public.messages for insert
   with check (
-    auth.uid() = sender_id
+    (select auth.uid()) = sender_id
     and exists (
       select 1 from public.matches
       where matches.id = messages.match_id
-      and (matches.user_one = auth.uid() or matches.user_two = auth.uid())
+      and matches.status = 'active'
+      and (matches.user_one = (select auth.uid()) or matches.user_two = (select auth.uid()))
     )
   );
 
 create policy "Students can submit reports"
   on public.reports for insert
-  with check (auth.uid() = reporter_id);
+  with check ((select auth.uid()) = reporter_id);
+
+create or replace function public.set_updated_at()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+create trigger set_profiles_updated_at
+before update on public.profiles
+for each row execute function public.set_updated_at();
 
 create or replace function public.create_match_after_mutual_like()
 returns trigger
 language plpgsql
 security definer
+set search_path = ''
 as $$
 declare
   a uuid;
@@ -152,3 +191,22 @@ $$;
 create trigger on_mutual_like_create_match
 after insert on public.swipes
 for each row execute function public.create_match_after_mutual_like();
+
+create or replace function public.touch_match_after_message()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.matches
+  set last_message_at = new.created_at
+  where id = new.match_id;
+
+  return new;
+end;
+$$;
+
+create trigger on_message_touch_match
+after insert on public.messages
+for each row execute function public.touch_match_after_message();

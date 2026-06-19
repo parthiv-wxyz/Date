@@ -1,5 +1,5 @@
 import { supabase } from "./supabase";
-import type { MatchRow, MessageRow, ProfileRow, SwipeDecision } from "../types";
+import type { MessageRow, ProfileInsert, SwipeDecision } from "../types";
 
 function requireSupabase() {
   if (!supabase) {
@@ -20,9 +20,9 @@ export async function getSessionUserId() {
   return data.user?.id ?? null;
 }
 
-export async function upsertProfile(profile: Partial<ProfileRow> & Pick<ProfileRow, "id" | "full_name" | "college_email" | "college_name" | "graduation_year" | "major">) {
+export async function upsertProfile(profile: ProfileInsert) {
   const client = requireSupabase();
-  const { data, error } = await client.from("profiles").upsert(profile).select().single<ProfileRow>();
+  const { data, error } = await client.from("profiles").upsert(profile).select().single();
 
   if (error) {
     throw error;
@@ -39,8 +39,7 @@ export async function fetchDiscoverProfiles(currentUserId: string) {
     .neq("id", currentUserId)
     .eq("is_visible", true)
     .eq("is_paused", false)
-    .limit(25)
-    .returns<ProfileRow[]>();
+    .limit(25);
 
   if (error) {
     throw error;
@@ -61,7 +60,7 @@ export async function createSwipe(swipedId: string, decision: SwipeDecision, com
     swiper_id: swiperId,
     swiped_id: swipedId,
     decision,
-    compatibility_score: compatibilityScore
+    compatibility_score: Math.max(0, Math.min(100, Math.round(compatibilityScore)))
   });
 
   if (error) {
@@ -81,8 +80,7 @@ export async function fetchMatches() {
     .from("matches")
     .select("*")
     .or(`user_one.eq.${userId},user_two.eq.${userId}`)
-    .order("last_message_at", { ascending: false, nullsFirst: false })
-    .returns<MatchRow[]>();
+    .order("last_message_at", { ascending: false, nullsFirst: false });
 
   if (error) {
     throw error;
@@ -97,8 +95,7 @@ export async function fetchMessages(matchId: string) {
     .from("messages")
     .select("*")
     .eq("match_id", matchId)
-    .order("created_at", { ascending: true })
-    .returns<MessageRow[]>();
+    .order("created_at", { ascending: true });
 
   if (error) {
     throw error;
@@ -110,22 +107,25 @@ export async function fetchMessages(matchId: string) {
 export async function sendMessage(matchId: string, body: string) {
   const client = requireSupabase();
   const senderId = await getSessionUserId();
+  const normalizedBody = body.trim();
 
   if (!senderId) {
     throw new Error("You must be signed in to send messages.");
   }
 
+  if (!normalizedBody) {
+    throw new Error("Messages cannot be empty.");
+  }
+
   const { data, error } = await client
     .from("messages")
-    .insert({ match_id: matchId, sender_id: senderId, body })
+    .insert({ match_id: matchId, sender_id: senderId, body: normalizedBody })
     .select()
-    .single<MessageRow>();
+    .single();
 
   if (error) {
     throw error;
   }
-
-  await client.from("matches").update({ last_message_at: data.created_at }).eq("id", matchId);
 
   return data;
 }

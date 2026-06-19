@@ -13,6 +13,12 @@ A React Native dating app prototype for college students, built with Expo and de
 - Safety-first student features: photo verification, reporting, blocking-ready schema, college-only discovery, and profile pause controls.
 - Supabase SQL schema with row-level security policies and a trigger that creates matches after mutual likes.
 
+## Requirements
+
+- A current Node.js LTS release with npm.
+- The current Expo Go app for Expo SDK 56, or an Android/iOS development build.
+- A Supabase project for authentication, database, and realtime chat.
+
 ## Getting Started
 
 1. Install dependencies:
@@ -29,26 +35,52 @@ A React Native dating app prototype for college students, built with Expo and de
 
 3. Add your Supabase project values to `.env`.
 
-4. Run the app:
+4. Validate the project:
 
    ```bash
-   npm run start
+   npx expo install --fix
+   npm run doctor
+   npm run typecheck
    ```
 
 5. Apply `supabase/schema.sql` in the Supabase SQL editor.
 
-## Linux Notes
+6. Start Metro for Expo Go:
 
-Use a current Node.js LTS release and npm. The project commands are standard Linux shell commands:
-
-```bash
-npm install
-npx expo install --fix
-npm run typecheck
-npm start
-```
+   ```bash
+   npm run start:tunnel
+   ```
 
 For Android development, install Android Studio, the Android SDK, and configure `ANDROID_HOME`. Expo's web target can run directly with `npm run web`.
+
+### Expo Go cannot download the update
+
+If Expo Go is unable to reach a Linux, VM, or WSL development server, start Metro through an Expo tunnel:
+
+```bash
+npm run start:tunnel
+```
+
+Keep the terminal running, update Expo Go from the Play Store, and scan the new QR code. Disable VPN/proxy software on both devices while testing. The tunnel command clears Metro's cache automatically.
+
+If dependencies were previously installed for an older Expo SDK, rebuild them first:
+
+```bash
+rm -rf node_modules package-lock.json .expo
+npm install
+npx expo install --fix
+```
+
+Do not run `npm audit fix --force`. npm currently suggests resolving an Expo CLI `uuid` advisory by downgrading Expo to SDK 46, which is incompatible with this project. Use `npm run doctor` and Expo-compatible package versions as the native dependency authority.
+
+## Database Types
+
+`src/database.types.ts` mirrors `supabase/schema.sql`. After changing a deployed schema, regenerate it with the Supabase CLI and then run the typechecker:
+
+```bash
+npx supabase gen types typescript --project-id YOUR_PROJECT_ID > src/database.types.ts
+npm run typecheck
+```
 
 The app includes demo data, so it can be explored before Supabase is configured. Supabase auth automatically activates when `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` are present.
 

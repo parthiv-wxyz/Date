@@ -6,16 +6,14 @@
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "scheme": "campusspark",
-    "assetBundlePatterns": [
-      "**/*"
-    ],
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#101820"
-      }
+      },
+      "predictiveBackGestureEnabled": false
     },
     "web": {
       "bundler": "metro"

@@ -1,22 +1,22 @@
 import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import { StatusBar } from "expo-status-bar";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   ImageBackground,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View
 } from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
-import { hasSupabaseConfig, supabase } from "./src/lib/supabase";
+import { hasSupabaseConfig, startSupabaseAuthLifecycle, supabase } from "./src/lib/supabase";
 
 type StudentProfile = {
   id: string;
@@ -145,7 +145,16 @@ const palette = {
 };
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <CampusSparkApp />
+    </SafeAreaProvider>
+  );
+}
+
+function CampusSparkApp() {
   const [isSignedIn, setIsSignedIn] = useState(false);
+  const [isSendingLink, setIsSendingLink] = useState(false);
   const [email, setEmail] = useState(currentStudent.email);
   const [activeTab, setActiveTab] = useState<"discover" | "matches" | "profile">("discover");
   const [index, setIndex] = useState(0);
@@ -161,17 +170,32 @@ export default function App() {
     return getCompatibility(currentStudent.interests, activeProfile.interests);
   }, [activeProfile]);
 
+  useEffect(() => startSupabaseAuthLifecycle(), []);
+
   async function handleLogin() {
     if (!email.includes(".edu") && !email.includes("campus")) {
       Alert.alert("Use your college email", "Campus Spark is designed for verified student communities.");
       return;
     }
 
-    if (supabase) {
-      await supabase.auth.signInWithOtp({ email });
-    }
+    setIsSendingLink(true);
 
-    setIsSignedIn(true);
+    try {
+      if (supabase) {
+        const { error } = await supabase.auth.signInWithOtp({ email });
+
+        if (error) {
+          throw error;
+        }
+      }
+
+      setIsSignedIn(true);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to start the login flow.";
+      Alert.alert("Login failed", message);
+    } finally {
+      setIsSendingLink(false);
+    }
   }
 
   function handleDecision(decision: "pass" | "like" | "super_like") {
@@ -234,9 +258,15 @@ export default function App() {
               style={styles.input}
               value={email}
             />
-            <Pressable onPress={handleLogin} style={styles.primaryButton}>
+            <Pressable
+              disabled={isSendingLink}
+              onPress={handleLogin}
+              style={[styles.primaryButton, isSendingLink && styles.buttonDisabled]}
+            >
               <Ionicons name="mail-open" size={20} color={palette.paper} />
-              <Text style={styles.primaryButtonText}>Send secure login link</Text>
+              <Text style={styles.primaryButtonText}>
+                {isSendingLink ? "Sending login link" : "Send secure login link"}
+              </Text>
             </Pressable>
             <Text style={styles.finePrint}>
               {hasSupabaseConfig
@@ -669,6 +699,9 @@ const styles = StyleSheet.create({
     color: palette.paper,
     fontSize: 15,
     fontWeight: "800"
+  },
+  buttonDisabled: {
+    opacity: 0.6
   },
   finePrint: {
     color: palette.muted,
