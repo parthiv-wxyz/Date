@@ -16,7 +16,7 @@ A React Native dating app prototype for college students, built with Expo and de
 ## Requirements
 
 - A current Node.js LTS release with npm.
-- The current Expo Go app for Expo SDK 56, or an Android/iOS development build.
+- The current Expo Go app for Expo SDK 54, or an Android/iOS development build.
 - A Supabase project for authentication, database, and realtime chat.
 
 ## Getting Started
@@ -71,7 +71,7 @@ npm install
 npx expo install --fix
 ```
 
-Do not run `npm audit fix --force`. npm currently suggests resolving an Expo CLI `uuid` advisory by downgrading Expo to SDK 46, which is incompatible with this project. Use `npm run doctor` and Expo-compatible package versions as the native dependency authority.
+Do not run `npm audit fix` or `npm audit fix --force`. npm's generic remediation can install a second React Native runtime or replace Expo with an incompatible SDK. Use `npm run audit:report` for reporting, and use `npm run doctor` plus `npx expo install --fix` as the native dependency authority.
 
 ## Database Types
 
