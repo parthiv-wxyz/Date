@@ -142,3 +142,118 @@ export function subscribeToMessages(matchId: string, onMessage: (message: Messag
     )
     .subscribe();
 }
+
+export async function submitReport(reportedId: string, reason: string, notes: string) {
+  const client = requireSupabase();
+  const reporterId = await getSessionUserId();
+  
+  if (!reporterId) {
+    throw new Error("You must be signed in to submit a report.");
+  }
+
+  const { error } = await client.from("reports").insert({
+    reporter_id: reporterId,
+    reported_id: reportedId,
+    reason: reason.trim(),
+    notes: notes.trim()
+  });
+
+  if (error) {
+    throw error;
+  }
+}
+
+export async function blockMatch(matchId: string) {
+  const client = requireSupabase();
+  
+  const { error } = await client
+    .from("matches")
+    .update({ status: "blocked" })
+    .eq("id", matchId);
+
+  if (error) {
+    throw error;
+  }
+}
+
+export function subscribeToMatches(userId: string, onMatchChange: () => void) {
+  const client = requireSupabase();
+
+  return client
+    .channel(`matches:${userId}`)
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "matches" },
+      () => onMatchChange()
+    )
+    .subscribe();
+}
+
+export async function checkCredentials(email: string, phoneNumber: string) {
+  if (!supabase) {
+    // Demo Mode validation fallback
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPhone = phoneNumber.trim().replace(/\D/g, "");
+
+    // Mock an existing account for comparison:
+    // Email: aarav@campus.edu, Phone: 9876543210
+    const mockExistEmail = "aarav@campus.edu";
+    const mockExistPhone = "9876543210";
+
+    if (cleanEmail === mockExistEmail && cleanPhone !== mockExistPhone) {
+      return {
+        available: false,
+        error: "Account already exists with this email using a different phone number."
+      };
+    }
+
+    if (cleanPhone === mockExistPhone && cleanEmail !== mockExistEmail) {
+      return {
+        available: false,
+        error: "Account already exists with this phone number using a different email."
+      };
+    }
+
+    return { available: true };
+  }
+
+  const client = requireSupabase();
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanPhone = phoneNumber.trim().replace(/\D/g, "");
+
+  // Check email
+  const { data: emailMatch, error: emailError } = await client
+    .from("profiles")
+    .select("phone_number")
+    .eq("college_email", cleanEmail)
+    .maybeSingle();
+
+  if (emailError) throw emailError;
+
+  if (emailMatch && emailMatch.phone_number.replace(/\D/g, "") !== cleanPhone) {
+    return {
+      available: false,
+      error: "Account already exists with this email using a different phone number."
+    };
+  }
+
+  // Check phone
+  const { data: phoneMatch, error: phoneError } = await client
+    .from("profiles")
+    .select("college_email")
+    .eq("phone_number", cleanPhone)
+    .maybeSingle();
+
+  if (phoneError) throw phoneError;
+
+  if (phoneMatch && phoneMatch.college_email.toLowerCase() !== cleanEmail) {
+    return {
+      available: false,
+      error: "Account already exists with this phone number using a different email."
+    };
+  }
+
+  return { available: true };
+}
+
+

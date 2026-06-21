@@ -10,6 +10,7 @@ export type ProfileRow = {
   id: string;
   full_name: string;
   college_email: string;
+  phone_number: string;
   college_name: string;
   graduation_year: number;
   major: string;
@@ -26,6 +27,7 @@ export type ProfileRow = {
   is_visible: boolean;
   is_paused: boolean;
   verification: VerificationStatus;
+  date_of_birth: string;
   created_at: string;
   updated_at: string;
 };
@@ -34,6 +36,7 @@ export type ProfileInsert = {
   id: string;
   full_name: string;
   college_email: string;
+  phone_number: string;
   college_name: string;
   graduation_year: number;
   major: string;
@@ -50,6 +53,7 @@ export type ProfileInsert = {
   is_visible?: boolean;
   is_paused?: boolean;
   verification?: VerificationStatus;
+  date_of_birth?: string;
   created_at?: string;
   updated_at?: string;
 };

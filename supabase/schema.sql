@@ -7,6 +7,7 @@ create table public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   full_name text not null,
   college_email text not null unique,
+  phone_number text not null unique,
   college_name text not null,
   graduation_year integer not null,
   major text not null,
@@ -23,6 +24,7 @@ create table public.profiles (
   is_visible boolean not null default true,
   is_paused boolean not null default false,
   verification verification_status not null default 'pending',
+  date_of_birth date not null default '2000-01-01'::date,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check (graduation_year between 2000 and 2100)

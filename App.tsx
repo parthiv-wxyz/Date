@@ -1,148 +1,44 @@
 import { Ionicons } from "@expo/vector-icons";
-import { LinearGradient } from "expo-linear-gradient";
+import * as Location from "expo-location";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
-  ImageBackground,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
-  TextInput,
-  View
+  View,
+  ActivityIndicator
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
-import { hasSupabaseConfig, startSupabaseAuthLifecycle, supabase } from "./src/lib/supabase";
-
-type StudentProfile = {
-  id: string;
-  name: string;
-  age: number;
-  major: string;
-  year: string;
-  college: string;
-  distance: string;
-  photo: string;
-  bio: string;
-  lookingFor: string;
-  verified: boolean;
-  interests: string[];
-  prompts: { question: string; answer: string }[];
-};
-
-type Match = {
-  id: string;
-  profile: StudentProfile;
-  lastMessage: string;
-  unread: number;
-};
-
-type Message = {
-  id: string;
-  sender: "me" | "them";
-  text: string;
-};
-
-const currentStudent = {
-  name: "Aarav Mehta",
-  email: "aarav@campus.edu",
-  college: "North Valley University",
-  major: "Computer Science",
-  year: "Junior",
-  interests: ["Startups", "Indie music", "Badminton", "AI", "Coffee walks"]
-};
-
-const profiles: StudentProfile[] = [
-  {
-    id: "maya",
-    name: "Maya",
-    age: 20,
-    major: "Psychology",
-    year: "Sophomore",
-    college: "North Valley University",
-    distance: "0.7 km away",
-    photo:
-      "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=1200&q=80",
-    bio: "Library regular, concert volunteer, and serial chai recommender.",
-    lookingFor: "Study dates, campus events, and something real if it clicks.",
-    verified: true,
-    interests: ["Psychology", "Live music", "Coffee walks", "Volunteering", "Poetry"],
-    prompts: [
-      { question: "Green flag I notice", answer: "You are kind to people when nobody is watching." },
-      { question: "Best campus plan", answer: "Coffee, bookstore browsing, then the late show." }
-    ]
-  },
-  {
-    id: "isha",
-    name: "Isha",
-    age: 21,
-    major: "Design",
-    year: "Senior",
-    college: "North Valley University",
-    distance: "1.3 km away",
-    photo:
-      "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=1200&q=80",
-    bio: "Designing club posters by day, hunting the city for ramen by night.",
-    lookingFor: "Creative people, low-pressure first dates, good conversation.",
-    verified: true,
-    interests: ["Design", "Ramen", "Photography", "Indie music", "Museums"],
-    prompts: [
-      { question: "Two truths and a lie", answer: "I won a hackathon, hate fonts, and can make great tiramisu." },
-      { question: "I geek out on", answer: "Tiny visual details in movie title sequences." }
-    ]
-  },
-  {
-    id: "naina",
-    name: "Naina",
-    age: 19,
-    major: "Economics",
-    year: "Freshman",
-    college: "North Valley University",
-    distance: "2.1 km away",
-    photo:
-      "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&w=1200&q=80",
-    bio: "Debate society, morning runs, and always up for trying a new food truck.",
-    lookingFor: "Someone curious, respectful, and fun to learn with.",
-    verified: false,
-    interests: ["Debate", "Running", "Food trucks", "Startups", "Public policy"],
-    prompts: [
-      { question: "A topic I can talk about forever", answer: "Why college festivals need better playlists." },
-      { question: "First round is on me if", answer: "You know a better dosa spot than I do." }
-    ]
-  }
-];
-
-const initialMatches: Match[] = [
-  {
-    id: "match-1",
-    profile: profiles[1]!,
-    lastMessage: "Your poster wall idea sounds dangerously cool.",
-    unread: 2
-  }
-];
-
-const starterMessages: Record<string, Message[]> = {
-  "match-1": [
-    { id: "m1", sender: "them", text: "Hey! I saw AI and indie music on your profile. Interesting combo." },
-    { id: "m2", sender: "me", text: "It is mostly playlists while debugging. Very scientific." },
-    { id: "m3", sender: "them", text: "Your poster wall idea sounds dangerously cool." }
-  ]
-};
-
-const palette = {
-  ink: "#101820",
-  muted: "#6c7680",
-  paper: "#fbfaf7",
-  line: "#e4e2dc",
-  coral: "#ff6f61",
-  teal: "#087e8b",
-  gold: "#f6bd60",
-  mint: "#d8f3dc"
-};
+import { palette } from "./src/constants/palette";
+import TabButton from "./src/components/TabButton";
+import DiscoverCard from "./src/components/DiscoverCard";
+import MatchesList, { Match } from "./src/components/MatchesList";
+import ChatView, { Message } from "./src/components/ChatView";
+import AuthScreen from "./src/screens/AuthScreen";
+import ProfileScreen from "./src/screens/ProfileScreen";
+import OnboardingScreen from "./src/screens/OnboardingScreen";
+import { mapDbProfileToStudentProfile, StudentProfile } from "./src/lib/profileMapper";
+import { demoProfiles, demoMatches, demoMessages } from "./src/lib/mockData";
+import { 
+  hasSupabaseConfig, 
+  startSupabaseAuthLifecycle, 
+  supabase 
+} from "./src/lib/supabase";
+import {
+  fetchDiscoverProfiles,
+  createSwipe,
+  fetchMatches,
+  fetchMessages,
+  sendMessage as sendMessageApi,
+  subscribeToMessages,
+  submitReport,
+  blockMatch,
+  subscribeToMatches
+} from "./src/lib/datingApi";
+import type { ProfileRow } from "./src/types";
 
 export default function App() {
   return (
@@ -153,128 +49,531 @@ export default function App() {
 }
 
 function CampusSparkApp() {
-  const [isSignedIn, setIsSignedIn] = useState(false);
-  const [isSendingLink, setIsSendingLink] = useState(false);
-  const [email, setEmail] = useState(currentStudent.email);
+  const [sessionUserId, setSessionUserId] = useState<string | null>(null);
+  const [isDemo, setIsDemo] = useState(true);
+  const [myProfile, setMyProfile] = useState<Partial<ProfileRow> | null>(null);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPhone, setAuthPhone] = useState("");
+  const [authDob, setAuthDob] = useState("");
+  
   const [activeTab, setActiveTab] = useState<"discover" | "matches" | "profile">("discover");
-  const [index, setIndex] = useState(0);
-  const [matches, setMatches] = useState(initialMatches);
+  const [discoverProfiles, setDiscoverProfiles] = useState<StudentProfile[]>([]);
+  const [discoverIndex, setDiscoverIndex] = useState(0);
+  const [blockedUserIds, setBlockedUserIds] = useState<string[]>([]);
+  
+  const [matches, setMatches] = useState<Match[]>([]);
   const [selectedMatchId, setSelectedMatchId] = useState<string | null>(null);
-  const [messages, setMessages] = useState(starterMessages);
+  const [messages, setMessages] = useState<Record<string, Message[]>>({});
   const [composer, setComposer] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
 
-  const activeProfile = profiles[index % profiles.length] ?? profiles[0]!;
-  const selectedMatch = matches.find((match) => match.id === selectedMatchId) ?? null;
+  // Filter discover profiles to exclude reported/blocked users
+  const filteredDiscoverProfiles = useMemo(() => {
+    return discoverProfiles.filter(p => !blockedUserIds.includes(p.id));
+  }, [discoverProfiles, blockedUserIds]);
+
+  const activeProfile = useMemo(() => {
+    if (filteredDiscoverProfiles.length === 0) return null;
+    return filteredDiscoverProfiles[discoverIndex % filteredDiscoverProfiles.length] || null;
+  }, [filteredDiscoverProfiles, discoverIndex]);
 
   const compatibility = useMemo(() => {
-    return getCompatibility(currentStudent.interests, activeProfile.interests);
-  }, [activeProfile]);
+    if (!myProfile || !activeProfile) return { score: 50, shared: [] };
+    return getCompatibility(myProfile.interests || [], activeProfile.interests);
+  }, [myProfile, activeProfile]);
 
-  useEffect(() => startSupabaseAuthLifecycle(), []);
+  const selectedMatch = useMemo(() => {
+    return matches.find((match) => match.id === selectedMatchId) ?? null;
+  }, [matches, selectedMatchId]);
 
-  async function handleLogin() {
-    if (!email.includes(".edu") && !email.includes("campus")) {
-      Alert.alert("Use your college email", "Campus Spark is designed for verified student communities.");
+  // Determine if onboarding is required
+  const needsOnboarding = useMemo(() => {
+    if (!myProfile) return false;
+    return myProfile.full_name === "New Student" || !myProfile.avatar_url;
+  }, [myProfile]);
+
+  // Auth Lifecycle Setup
+  useEffect(() => {
+    const unsubscribeAuth = startSupabaseAuthLifecycle();
+
+    if (hasSupabaseConfig && supabase) {
+      setIsDemo(false);
+      
+      // Get initial session
+      supabase.auth.getSession().then(({ data: { session } }) => {
+        if (session?.user) {
+          setSessionUserId(session.user.id);
+        }
+      });
+
+      // Listen to auth changes
+      const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+        if (session?.user) {
+          setSessionUserId(session.user.id);
+        } else {
+          setSessionUserId(null);
+          setMyProfile(null);
+        }
+      });
+
+      return () => {
+        subscription.unsubscribe();
+        unsubscribeAuth();
+      };
+    }
+
+    return unsubscribeAuth;
+  }, []);
+
+  // Fetch User Profile when Logged In
+  useEffect(() => {
+    if (!sessionUserId) return;
+    
+    if (isDemo) {
       return;
     }
 
-    setIsSendingLink(true);
+    loadUserProfile();
+  }, [sessionUserId, isDemo]);
 
+  // Load Location Services on Sign In
+  useEffect(() => {
+    if (sessionUserId) {
+      requestLocation();
+    }
+  }, [sessionUserId]);
+
+  // Load discover profiles when authenticated profile is loaded and onboarding completed
+  useEffect(() => {
+    if (!sessionUserId || !myProfile || needsOnboarding) return;
+    loadDiscoverData();
+  }, [sessionUserId, myProfile, needsOnboarding]);
+
+  // Load matches when entering Matches tab
+  useEffect(() => {
+    if (activeTab === "matches" && sessionUserId) {
+      loadMatchesData();
+    }
+  }, [activeTab, sessionUserId]);
+
+  // Subscribe to matches realtime updates
+  useEffect(() => {
+    if (!sessionUserId || isDemo) return;
+
+    const channel = subscribeToMatches(sessionUserId, () => {
+      loadMatchesData();
+    });
+
+    return () => {
+      if (channel && supabase) {
+        supabase.removeChannel(channel);
+      }
+    };
+  }, [sessionUserId, isDemo]);
+
+  // Load messages & subscribe when a chat match is opened
+  useEffect(() => {
+    if (!selectedMatchId || isDemo) return;
+
+    loadMessagesData(selectedMatchId);
+
+    // Subscribe to realtime messages
+    const channel = subscribeToMessages(selectedMatchId, (newMsg) => {
+      const msg: Message = {
+        id: newMsg.id,
+        sender: newMsg.sender_id === sessionUserId ? "me" : "them",
+        text: newMsg.body
+      };
+      setMessages((prev) => ({
+        ...prev,
+        [selectedMatchId]: [...(prev[selectedMatchId] || []), msg]
+      }));
+    });
+
+    return () => {
+      if (channel && supabase) {
+        supabase.removeChannel(channel);
+      }
+    };
+  }, [selectedMatchId]);
+
+  async function requestLocation() {
     try {
-      if (supabase) {
-        const { error } = await supabase.auth.signInWithOtp({ email });
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status === "granted") {
+        const location = await Location.getCurrentPositionAsync({});
+        const { latitude, longitude } = location.coords;
+        await handleSaveProfile({ latitude, longitude });
+      }
+    } catch (e) {
+      console.warn("Location permission or acquisition failed:", e);
+    }
+  }
 
-        if (error) {
-          throw error;
-        }
+  async function loadUserProfile() {
+    setIsLoading(true);
+    try {
+      if (!supabase) return;
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", sessionUserId!)
+        .single();
+
+      if (error && error.code !== "PGRST116") {
+        throw error;
       }
 
-      setIsSignedIn(true);
+      if (data) {
+        setMyProfile(data);
+      } else {
+        // Create initial default profile (triggers OnboardingScreen route)
+        const { data: { user } } = await supabase.auth.getUser();
+        const initialProfile: ProfileRow = {
+          id: sessionUserId!,
+          full_name: "New Student",
+          college_email: authEmail || user?.email || "student@campus.edu",
+          phone_number: authPhone || "9876543210",
+          date_of_birth: authDob || "2000-01-01",
+          college_name: "Education / School",
+          graduation_year: 2028,
+          major: "Occupation / Job",
+          pronouns: null,
+          bio: "",
+          looking_for: "Meaningful connections",
+          avatar_url: "",
+          photo_urls: [],
+          interests: [],
+          prompts: [],
+          dealbreakers: [],
+          latitude: null,
+          longitude: null,
+          is_visible: true,
+          is_paused: false,
+          verification: "pending",
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString()
+        };
+
+        const { data: created, error: insertErr } = await supabase
+          .from("profiles")
+          .upsert(initialProfile)
+          .select()
+          .single();
+
+        if (insertErr) throw insertErr;
+        setMyProfile(created);
+      }
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Unable to start the login flow.";
-      Alert.alert("Login failed", message);
+      console.error("Error fetching/creating profile:", error);
     } finally {
-      setIsSendingLink(false);
+      setIsLoading(false);
     }
   }
 
-  function handleDecision(decision: "pass" | "like" | "super_like") {
-    if (decision !== "pass" && activeProfile.id === "maya") {
-      const newMatch: Match = {
-        id: `match-${Date.now()}`,
-        profile: activeProfile,
-        lastMessage: "You matched! Start with a profile-specific opener.",
-        unread: 0
-      };
-      setMatches((existing) =>
-        existing.some((match) => match.profile.id === activeProfile.id) ? existing : [newMatch, ...existing]
-      );
-      Alert.alert("It's a match", `You and ${activeProfile.name} liked each other. Chat is now unlocked.`);
-    }
-
-    setIndex((value) => value + 1);
-  }
-
-  function sendMessage() {
-    if (!selectedMatch || !composer.trim()) {
+  async function loadDiscoverData() {
+    if (isDemo) {
+      setDiscoverProfiles(demoProfiles);
       return;
     }
 
-    const nextMessage = {
-      id: `msg-${Date.now()}`,
-      sender: "me" as const,
-      text: composer.trim()
-    };
-
-    setMessages((current) => ({
-      ...current,
-      [selectedMatch.id]: [...(current[selectedMatch.id] ?? []), nextMessage]
-    }));
-    setComposer("");
+    try {
+      const data = await fetchDiscoverProfiles(sessionUserId!);
+      const mapped = data.map(mapDbProfileToStudentProfile);
+      setDiscoverProfiles(mapped);
+    } catch (error) {
+      console.error("Error loading discover data:", error);
+    }
   }
 
-  if (!isSignedIn) {
+  async function loadMatchesData() {
+    if (isDemo) {
+      return;
+    }
+
+    try {
+      const matchesData = await fetchMatches();
+      if (!matchesData || matchesData.length === 0) {
+        setMatches([]);
+        return;
+      }
+
+      // Filter out blocked matches
+      const activeMatches = matchesData.filter(m => m.status === "active");
+
+      // Fetch partner profiles
+      const partnerIds = activeMatches.map(m => m.user_one === sessionUserId ? m.user_two : m.user_one);
+      
+      if (partnerIds.length === 0) {
+        setMatches([]);
+        return;
+      }
+
+      const { data: profilesData, error } = await supabase!
+        .from("profiles")
+        .select("*")
+        .in("id", partnerIds);
+
+      if (error) throw error;
+
+      const mappedMatches: Match[] = [];
+      for (const match of activeMatches) {
+        const partnerProfile = profilesData?.find(p => p.id === (match.user_one === sessionUserId ? match.user_two : match.user_one));
+        if (partnerProfile) {
+          const studentProfile = mapDbProfileToStudentProfile(partnerProfile);
+          
+          // Get last message text
+          let lastMsgText = "Matched! Start with a profile-specific opener.";
+          const { data: messagesData } = await supabase!
+            .from("messages")
+            .select("body")
+            .eq("match_id", match.id)
+            .order("created_at", { ascending: false })
+            .limit(1);
+          
+          if (messagesData && messagesData[0]) {
+            lastMsgText = messagesData[0].body;
+          }
+
+          mappedMatches.push({
+            id: match.id,
+            profile: studentProfile,
+            lastMessage: lastMsgText,
+            unread: 0
+          });
+        }
+      }
+      setMatches(mappedMatches);
+    } catch (error) {
+      console.error("Error loading matches:", error);
+    }
+  }
+
+  async function loadMessagesData(matchId: string) {
+    try {
+      const data = await fetchMessages(matchId);
+      const mapped = data.map((msg) => ({
+        id: msg.id,
+        sender: msg.sender_id === sessionUserId ? ("me" as const) : ("them" as const),
+        text: msg.body
+      }));
+      setMessages((prev) => ({
+        ...prev,
+        [matchId]: mapped
+      }));
+    } catch (error) {
+      console.error("Error loading messages:", error);
+    }
+  }
+
+  function handleSignInSuccess(email: string, phoneNumber: string, dob: string, demo: boolean) {
+    setAuthEmail(email);
+    setAuthPhone(phoneNumber);
+    setAuthDob(dob);
+    if (demo) {
+      setIsDemo(true);
+      setSessionUserId("demo-user");
+      // Set name to "New Student" so demo logs in to Onboarding Screen automatically for full experience testing!
+      setMyProfile({
+        id: "demo-user",
+        full_name: "New Student",
+        college_email: email,
+        phone_number: phoneNumber,
+        date_of_birth: dob,
+        college_name: "Education / School",
+        graduation_year: 2028,
+        major: "Occupation / Job",
+        bio: "",
+        looking_for: "Meaningful connections",
+        avatar_url: "",
+        photo_urls: [],
+        interests: [],
+        prompts: [],
+        verification: "pending"
+      });
+      setMatches([]);
+      setMessages({});
+    } else {
+      setIsDemo(false);
+    }
+  }
+
+  async function handleLogout() {
+    if (isDemo) {
+      setSessionUserId(null);
+      setMyProfile(null);
+      return;
+    }
+
+    if (supabase) {
+      const { error } = await supabase.auth.signOut();
+      if (error) {
+        Alert.alert("Logout Failed", error.message);
+      }
+    }
+  }
+
+  async function handleSaveProfile(updatedFields: Partial<ProfileRow>) {
+    if (isDemo) {
+      setMyProfile((prev) => ({ ...prev, ...updatedFields }));
+      return;
+    }
+
+    if (supabase && sessionUserId) {
+      const { data, error } = await supabase
+        .from("profiles")
+        .update(updatedFields)
+        .eq("id", sessionUserId)
+        .select()
+        .single();
+
+      if (error) throw error;
+      setMyProfile(data);
+    }
+  }
+
+  async function handleCompleteOnboarding(onboardingData: Partial<ProfileRow>) {
+    await handleSaveProfile(onboardingData);
+  }
+
+  async function handleDecision(decision: "pass" | "like" | "super_like") {
+    if (!activeProfile) return;
+
+    if (isDemo) {
+      if (decision !== "pass" && activeProfile.id === "maya") {
+        const newMatch: Match = {
+          id: `match-${Date.now()}`,
+          profile: activeProfile,
+          lastMessage: "You matched! Start with a profile-specific opener.",
+          unread: 0
+        };
+        setMatches((existing) => [newMatch, ...existing]);
+        Alert.alert("It's a match", `You and ${activeProfile.name} liked each other. Chat is now unlocked.`);
+      }
+      setDiscoverIndex((value) => value + 1);
+      return;
+    }
+
+    try {
+      await createSwipe(activeProfile.id, decision, compatibility.score);
+      
+      // Mutual matching logic (check matches)
+      if (decision !== "pass") {
+        setTimeout(async () => {
+          await loadMatchesData();
+        }, 800);
+      }
+    } catch (error) {
+      console.error("Error saving swipe decision:", error);
+    } finally {
+      setDiscoverIndex((value) => value + 1);
+    }
+  }
+
+  async function handleReportUser(reportedId: string, reason: string, notes: string) {
+    if (isDemo) {
+      setBlockedUserIds((prev) => [...prev, reportedId]);
+      return;
+    }
+    try {
+      await submitReport(reportedId, reason, notes);
+      setBlockedUserIds((prev) => [...prev, reportedId]);
+    } catch (e) {
+      console.error("Error reporting user:", e);
+      throw e;
+    }
+  }
+
+  async function handleBlockMatch() {
+    if (isDemo) {
+      setMatches((prev) => prev.filter(m => m.id !== selectedMatchId));
+      return;
+    }
+    if (selectedMatchId) {
+      try {
+        await blockMatch(selectedMatchId);
+        await loadMatchesData();
+      } catch (e) {
+        console.error("Error blocking match:", e);
+        throw e;
+      }
+    }
+  }
+
+  async function handleReportMatch(reason: string, notes: string) {
+    if (isDemo) {
+      setMatches((prev) => prev.filter(m => m.id !== selectedMatchId));
+      return;
+    }
+    if (selectedMatchId && selectedMatch) {
+      try {
+        await submitReport(selectedMatch.profile.id, reason, notes);
+        await blockMatch(selectedMatchId);
+        await loadMatchesData();
+      } catch (e) {
+        console.error("Error reporting match:", e);
+        throw e;
+      }
+    }
+  }
+
+  async function handleSendMessage() {
+    if (!selectedMatchId || !composer.trim()) return;
+
+    const text = composer.trim();
+    
+    if (isDemo) {
+      const nextMessage = {
+        id: `msg-${Date.now()}`,
+        sender: "me" as const,
+        text
+      };
+      setMessages((current) => ({
+        ...current,
+        [selectedMatchId]: [...(current[selectedMatchId] ?? []), nextMessage]
+      }));
+      setComposer("");
+      return;
+    }
+
+    try {
+      setComposer("");
+      await sendMessageApi(selectedMatchId, text);
+      // Wait briefly to reload list screen text
+      setTimeout(() => {
+        loadMatchesData();
+      }, 500);
+    } catch (error) {
+      Alert.alert("Failed to send", "Could not send the message.");
+    }
+  }
+
+  if (isLoading) {
+    return (
+      <SafeAreaView style={styles.safeLoading}>
+        <ActivityIndicator size="large" color={palette.coral} />
+        <Text style={styles.loadingText}>Configuring your campus space...</Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (!sessionUserId || !myProfile) {
     return (
       <SafeAreaView style={styles.safe}>
         <StatusBar style="dark" />
-        <ScrollView contentContainerStyle={styles.authScreen}>
-          <View style={styles.brandMark}>
-            <Ionicons name="sparkles" size={30} color={palette.paper} />
-          </View>
-          <Text style={styles.logo}>Campus Spark</Text>
-          <Text style={styles.authTitle}>Meet students who fit your campus life.</Text>
-          <Text style={styles.authCopy}>
-            Verified college profiles, interest-first matching, mutual likes before chat, safety reporting,
-            and conversation prompts built for real student communities.
-          </Text>
+        <AuthScreen onSignInSuccess={handleSignInSuccess} />
+      </SafeAreaView>
+    );
+  }
 
-          <View style={styles.authPanel}>
-            <Text style={styles.label}>College email</Text>
-            <TextInput
-              autoCapitalize="none"
-              keyboardType="email-address"
-              onChangeText={setEmail}
-              placeholder="name@college.edu"
-              style={styles.input}
-              value={email}
-            />
-            <Pressable
-              disabled={isSendingLink}
-              onPress={handleLogin}
-              style={[styles.primaryButton, isSendingLink && styles.buttonDisabled]}
-            >
-              <Ionicons name="mail-open" size={20} color={palette.paper} />
-              <Text style={styles.primaryButtonText}>
-                {isSendingLink ? "Sending login link" : "Send secure login link"}
-              </Text>
-            </Pressable>
-            <Text style={styles.finePrint}>
-              {hasSupabaseConfig
-                ? "Supabase auth is configured. OTP login will be sent."
-                : "Demo mode is active. Add Supabase env values to enable real OTP auth."}
-            </Text>
-          </View>
-        </ScrollView>
+  // Render onboarding flow if profile is incomplete
+  if (needsOnboarding) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <StatusBar style="dark" />
+        <View style={styles.shell}>
+          <OnboardingScreen onSubmit={handleCompleteOnboarding} />
+        </View>
       </SafeAreaView>
     );
   }
@@ -283,22 +582,35 @@ function CampusSparkApp() {
     <SafeAreaView style={styles.safe}>
       <StatusBar style="dark" />
       <View style={styles.shell}>
-        <View style={styles.topBar}>
-          <View>
-            <Text style={styles.logoSmall}>Campus Spark</Text>
-            <Text style={styles.subtle}>{currentStudent.college}</Text>
+        {/* Top Header bar */}
+        {activeTab !== "matches" || !selectedMatchId ? (
+          <View style={styles.topBar}>
+            <View>
+              <Text style={styles.logoSmall}>Spark</Text>
+              <Text style={styles.subtle}>{myProfile.major || "Spark User"}</Text>
+            </View>
+            <View style={styles.iconButton}>
+              <Ionicons name="shield-checkmark" size={22} color={palette.teal} />
+            </View>
           </View>
-          <Pressable style={styles.iconButton}>
-            <Ionicons name="shield-checkmark" size={22} color={palette.teal} />
-          </Pressable>
-        </View>
+        ) : null}
 
+        {/* Tab Content Router */}
         {activeTab === "discover" && activeProfile ? (
           <DiscoverCard
             compatibility={compatibility}
             onDecision={handleDecision}
             profile={activeProfile}
+            onReport={handleReportUser}
           />
+        ) : activeTab === "discover" ? (
+          <View style={styles.emptyDiscover}>
+            <Ionicons name="people-outline" size={48} color={palette.muted} />
+            <Text style={styles.emptyDiscoverText}>No profiles left in your community!</Text>
+            <Pressable onPress={loadDiscoverData} style={styles.refreshBtn}>
+              <Text style={styles.refreshBtnText}>Refresh Discover</Text>
+            </Pressable>
+          </View>
         ) : null}
 
         {activeTab === "matches" && !selectedMatch ? (
@@ -312,276 +624,51 @@ function CampusSparkApp() {
             messages={messages[selectedMatch.id] ?? []}
             onBack={() => setSelectedMatchId(null)}
             onChangeComposer={setComposer}
-            onSend={sendMessage}
+            onSend={handleSendMessage}
+            onBlockMatch={handleBlockMatch}
+            onReportMatch={handleReportMatch}
           />
         ) : null}
 
-        {activeTab === "profile" ? <ProfileEditor /> : null}
+        {activeTab === "profile" ? (
+          <ProfileScreen 
+            profile={myProfile} 
+            onSave={handleSaveProfile} 
+            onLogout={handleLogout} 
+          />
+        ) : null}
 
-        <View style={styles.tabBar}>
-          <TabButton
-            active={activeTab === "discover"}
-            icon="flame"
-            label="Discover"
-            onPress={() => {
-              setSelectedMatchId(null);
-              setActiveTab("discover");
-            }}
-          />
-          <TabButton
-            active={activeTab === "matches"}
-            icon="chatbubbles"
-            label="Matches"
-            onPress={() => setActiveTab("matches")}
-          />
-          <TabButton
-            active={activeTab === "profile"}
-            icon="person-circle"
-            label="Profile"
-            onPress={() => {
-              setSelectedMatchId(null);
-              setActiveTab("profile");
-            }}
-          />
-        </View>
+        {/* Navigation Tab Bar */}
+        {(!selectedMatchId || activeTab !== "matches") && (
+          <View style={styles.tabBar}>
+            <TabButton
+              active={activeTab === "discover"}
+              icon="flame"
+              label="Discover"
+              onPress={() => {
+                setSelectedMatchId(null);
+                setActiveTab("discover");
+              }}
+            />
+            <TabButton
+              active={activeTab === "matches"}
+              icon="chatbubbles"
+              label="Matches"
+              onPress={() => setActiveTab("matches")}
+            />
+            <TabButton
+              active={activeTab === "profile"}
+              icon="person-circle"
+              label="Profile"
+              onPress={() => {
+                setSelectedMatchId(null);
+                setActiveTab("profile");
+              }}
+            />
+          </View>
+        )}
       </View>
     </SafeAreaView>
-  );
-}
-
-function DiscoverCard({
-  compatibility,
-  onDecision,
-  profile
-}: {
-  compatibility: { score: number; shared: string[] };
-  onDecision: (decision: "pass" | "like" | "super_like") => void;
-  profile: StudentProfile;
-}) {
-  return (
-    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.discover}>
-      <ImageBackground source={{ uri: profile.photo }} imageStyle={styles.photoRadius} style={styles.heroPhoto}>
-        <LinearGradient colors={["transparent", "rgba(16,24,32,0.88)"]} style={styles.photoOverlay}>
-          <View style={styles.badgeRow}>
-            <View style={styles.scoreBadge}>
-              <Ionicons name="sparkles" size={16} color={palette.ink} />
-              <Text style={styles.scoreText}>{compatibility.score}% compatible</Text>
-            </View>
-            {profile.verified ? (
-              <View style={styles.verifiedBadge}>
-                <Ionicons name="checkmark-circle" size={15} color={palette.paper} />
-                <Text style={styles.verifiedText}>Verified</Text>
-              </View>
-            ) : null}
-          </View>
-          <Text style={styles.profileName}>
-            {profile.name}, {profile.age}
-          </Text>
-          <Text style={styles.profileMeta}>
-            {profile.major} • {profile.year} • {profile.distance}
-          </Text>
-        </LinearGradient>
-      </ImageBackground>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>About</Text>
-        <Text style={styles.body}>{profile.bio}</Text>
-        <Text style={styles.lookingFor}>{profile.lookingFor}</Text>
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Shared Signals</Text>
-        <View style={styles.chips}>
-          {profile.interests.map((interest) => (
-            <View
-              key={interest}
-              style={[styles.chip, compatibility.shared.includes(interest) && styles.chipStrong]}
-            >
-              <Text style={[styles.chipText, compatibility.shared.includes(interest) && styles.chipTextStrong]}>
-                {interest}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </View>
-
-      {profile.prompts.map((prompt) => (
-        <View key={prompt.question} style={styles.prompt}>
-          <Text style={styles.promptQuestion}>{prompt.question}</Text>
-          <Text style={styles.promptAnswer}>{prompt.answer}</Text>
-        </View>
-      ))}
-
-      <View style={styles.actionRow}>
-        <Pressable onPress={() => onDecision("pass")} style={[styles.roundAction, styles.passAction]}>
-          <Ionicons name="close" size={30} color={palette.ink} />
-        </Pressable>
-        <Pressable onPress={() => onDecision("super_like")} style={[styles.roundAction, styles.starAction]}>
-          <Ionicons name="star" size={26} color={palette.ink} />
-        </Pressable>
-        <Pressable onPress={() => onDecision("like")} style={[styles.roundAction, styles.likeAction]}>
-          <Ionicons name="heart" size={30} color={palette.paper} />
-        </Pressable>
-      </View>
-    </ScrollView>
-  );
-}
-
-function MatchesList({ matches, onOpen }: { matches: Match[]; onOpen: (id: string) => void }) {
-  return (
-    <ScrollView contentContainerStyle={styles.listScreen}>
-      <Text style={styles.screenTitle}>Matches</Text>
-      <Text style={styles.subtle}>Chat unlocks only after a mutual like.</Text>
-      {matches.map((match) => (
-        <Pressable key={match.id} onPress={() => onOpen(match.id)} style={styles.matchRow}>
-          <ImageBackground source={{ uri: match.profile.photo }} imageStyle={styles.avatar} style={styles.avatar} />
-          <View style={styles.matchText}>
-            <Text style={styles.matchName}>{match.profile.name}</Text>
-            <Text numberOfLines={1} style={styles.subtle}>
-              {match.lastMessage}
-            </Text>
-          </View>
-          {match.unread > 0 ? (
-            <View style={styles.unread}>
-              <Text style={styles.unreadText}>{match.unread}</Text>
-            </View>
-          ) : (
-            <Ionicons name="chevron-forward" size={20} color={palette.muted} />
-          )}
-        </Pressable>
-      ))}
-    </ScrollView>
-  );
-}
-
-function ChatView({
-  composer,
-  match,
-  messages,
-  onBack,
-  onChangeComposer,
-  onSend
-}: {
-  composer: string;
-  match: Match;
-  messages: Message[];
-  onBack: () => void;
-  onChangeComposer: (value: string) => void;
-  onSend: () => void;
-}) {
-  return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-      keyboardVerticalOffset={88}
-      style={styles.chatScreen}
-    >
-      <View style={styles.chatHeader}>
-        <Pressable onPress={onBack} style={styles.iconButton}>
-          <Ionicons name="arrow-back" size={22} color={palette.ink} />
-        </Pressable>
-        <View>
-          <Text style={styles.matchName}>{match.profile.name}</Text>
-          <Text style={styles.subtle}>Matched through shared interests</Text>
-        </View>
-      </View>
-
-      <View style={styles.conversationTip}>
-        <Ionicons name="bulb" size={18} color={palette.teal} />
-        <Text style={styles.tipText}>
-          Ask about {match.profile.interests[0]} or reply to: "{match.profile.prompts[0]?.answer}"
-        </Text>
-      </View>
-
-      <ScrollView contentContainerStyle={styles.messages}>
-        {messages.map((message) => (
-          <View
-            key={message.id}
-            style={[styles.messageBubble, message.sender === "me" ? styles.myMessage : styles.theirMessage]}
-          >
-            <Text style={[styles.messageText, message.sender === "me" && styles.myMessageText]}>
-              {message.text}
-            </Text>
-          </View>
-        ))}
-      </ScrollView>
-
-      <View style={styles.composer}>
-        <TextInput
-          onChangeText={onChangeComposer}
-          placeholder="Write a thoughtful opener"
-          style={styles.composerInput}
-          value={composer}
-        />
-        <Pressable onPress={onSend} style={styles.sendButton}>
-          <Ionicons name="send" size={20} color={palette.paper} />
-        </Pressable>
-      </View>
-    </KeyboardAvoidingView>
-  );
-}
-
-function ProfileEditor() {
-  return (
-    <ScrollView contentContainerStyle={styles.profileScreen}>
-      <Text style={styles.screenTitle}>Your Profile</Text>
-      <Text style={styles.subtle}>Keep it authentic. Better detail means better matches.</Text>
-
-      <View style={styles.profilePanel}>
-        <Text style={styles.label}>Name</Text>
-        <TextInput style={styles.input} value={currentStudent.name} editable={false} />
-        <Text style={styles.label}>Student details</Text>
-        <TextInput style={styles.input} value={`${currentStudent.major} • ${currentStudent.year}`} editable={false} />
-        <Text style={styles.label}>Bio</Text>
-        <TextInput
-          multiline
-          style={[styles.input, styles.textArea]}
-          defaultValue="I like building things, finding new campus cafes, and meeting people who are curious about the world."
-        />
-      </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Profile Strength</Text>
-        <View style={styles.strengthTrack}>
-          <View style={styles.strengthFill} />
-        </View>
-        <Text style={styles.subtle}>Add 3 prompts, 4 photos, and verify your student email for best results.</Text>
-      </View>
-
-      <View style={styles.safetyGrid}>
-        <SafetyItem icon="school" label="College-only discovery" />
-        <SafetyItem icon="camera" label="Photo verification" />
-        <SafetyItem icon="flag" label="Report and block" />
-        <SafetyItem icon="eye-off" label="Pause visibility" />
-      </View>
-    </ScrollView>
-  );
-}
-
-function SafetyItem({ icon, label }: { icon: keyof typeof Ionicons.glyphMap; label: string }) {
-  return (
-    <View style={styles.safetyItem}>
-      <Ionicons name={icon} size={21} color={palette.teal} />
-      <Text style={styles.safetyText}>{label}</Text>
-    </View>
-  );
-}
-
-function TabButton({
-  active,
-  icon,
-  label,
-  onPress
-}: {
-  active: boolean;
-  icon: keyof typeof Ionicons.glyphMap;
-  label: string;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable onPress={onPress} style={styles.tabButton}>
-      <Ionicons name={icon} size={23} color={active ? palette.coral : palette.muted} />
-      <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{label}</Text>
-    </Pressable>
   );
 }
 
@@ -596,55 +683,21 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: palette.paper
   },
+  safeLoading: {
+    flex: 1,
+    backgroundColor: palette.paper,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 16
+  },
+  loadingText: {
+    color: palette.muted,
+    fontSize: 16,
+    fontWeight: "700"
+  },
   shell: {
     flex: 1,
     paddingHorizontal: 18
-  },
-  authScreen: {
-    flexGrow: 1,
-    justifyContent: "center",
-    padding: 24
-  },
-  brandMark: {
-    alignItems: "center",
-    alignSelf: "flex-start",
-    backgroundColor: palette.coral,
-    borderRadius: 18,
-    height: 58,
-    justifyContent: "center",
-    marginBottom: 18,
-    width: 58
-  },
-  logo: {
-    color: palette.ink,
-    fontSize: 20,
-    fontWeight: "800"
-  },
-  logoSmall: {
-    color: palette.ink,
-    fontSize: 18,
-    fontWeight: "800"
-  },
-  authTitle: {
-    color: palette.ink,
-    fontSize: 38,
-    fontWeight: "900",
-    lineHeight: 43,
-    marginTop: 28
-  },
-  authCopy: {
-    color: palette.muted,
-    fontSize: 16,
-    lineHeight: 24,
-    marginTop: 14
-  },
-  authPanel: {
-    backgroundColor: "#ffffff",
-    borderColor: palette.line,
-    borderRadius: 8,
-    borderWidth: 1,
-    marginTop: 32,
-    padding: 16
   },
   topBar: {
     alignItems: "center",
@@ -652,6 +705,15 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingBottom: 12,
     paddingTop: 12
+  },
+  logoSmall: {
+    color: palette.ink,
+    fontSize: 18,
+    fontWeight: "800"
+  },
+  subtle: {
+    color: palette.muted,
+    fontSize: 12
   },
   iconButton: {
     alignItems: "center",
@@ -662,376 +724,6 @@ const styles = StyleSheet.create({
     height: 42,
     justifyContent: "center",
     width: 42
-  },
-  label: {
-    color: palette.ink,
-    fontSize: 13,
-    fontWeight: "800",
-    marginBottom: 8,
-    marginTop: 10
-  },
-  input: {
-    backgroundColor: "#ffffff",
-    borderColor: palette.line,
-    borderRadius: 8,
-    borderWidth: 1,
-    color: palette.ink,
-    fontSize: 15,
-    minHeight: 48,
-    paddingHorizontal: 14
-  },
-  textArea: {
-    minHeight: 112,
-    paddingTop: 12,
-    textAlignVertical: "top"
-  },
-  primaryButton: {
-    alignItems: "center",
-    backgroundColor: palette.ink,
-    borderRadius: 8,
-    flexDirection: "row",
-    gap: 8,
-    justifyContent: "center",
-    marginTop: 16,
-    minHeight: 52
-  },
-  primaryButtonText: {
-    color: palette.paper,
-    fontSize: 15,
-    fontWeight: "800"
-  },
-  buttonDisabled: {
-    opacity: 0.6
-  },
-  finePrint: {
-    color: palette.muted,
-    fontSize: 12,
-    lineHeight: 18,
-    marginTop: 12
-  },
-  discover: {
-    paddingBottom: 110
-  },
-  heroPhoto: {
-    height: 520,
-    justifyContent: "flex-end",
-    overflow: "hidden"
-  },
-  photoRadius: {
-    borderRadius: 8
-  },
-  photoOverlay: {
-    flex: 1,
-    justifyContent: "space-between",
-    padding: 16
-  },
-  badgeRow: {
-    alignItems: "flex-start",
-    flexDirection: "row",
-    justifyContent: "space-between"
-  },
-  scoreBadge: {
-    alignItems: "center",
-    backgroundColor: palette.gold,
-    borderRadius: 999,
-    flexDirection: "row",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8
-  },
-  scoreText: {
-    color: palette.ink,
-    fontSize: 13,
-    fontWeight: "900"
-  },
-  verifiedBadge: {
-    alignItems: "center",
-    backgroundColor: "rgba(8,126,139,0.88)",
-    borderRadius: 999,
-    flexDirection: "row",
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 8
-  },
-  verifiedText: {
-    color: palette.paper,
-    fontSize: 12,
-    fontWeight: "800"
-  },
-  profileName: {
-    color: palette.paper,
-    fontSize: 36,
-    fontWeight: "900"
-  },
-  profileMeta: {
-    color: "#f5eee9",
-    fontSize: 15,
-    fontWeight: "700",
-    marginTop: 4
-  },
-  section: {
-    marginTop: 20
-  },
-  sectionTitle: {
-    color: palette.ink,
-    fontSize: 17,
-    fontWeight: "900",
-    marginBottom: 10
-  },
-  body: {
-    color: palette.ink,
-    fontSize: 16,
-    lineHeight: 23
-  },
-  lookingFor: {
-    color: palette.teal,
-    fontSize: 15,
-    fontWeight: "800",
-    lineHeight: 22,
-    marginTop: 10
-  },
-  chips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8
-  },
-  chip: {
-    backgroundColor: "#ffffff",
-    borderColor: palette.line,
-    borderRadius: 999,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8
-  },
-  chipStrong: {
-    backgroundColor: palette.mint,
-    borderColor: "#8bd6a0"
-  },
-  chipText: {
-    color: palette.muted,
-    fontSize: 13,
-    fontWeight: "700"
-  },
-  chipTextStrong: {
-    color: palette.ink
-  },
-  prompt: {
-    backgroundColor: "#ffffff",
-    borderColor: palette.line,
-    borderRadius: 8,
-    borderWidth: 1,
-    marginTop: 14,
-    padding: 16
-  },
-  promptQuestion: {
-    color: palette.muted,
-    fontSize: 13,
-    fontWeight: "800",
-    marginBottom: 8
-  },
-  promptAnswer: {
-    color: palette.ink,
-    fontSize: 18,
-    fontWeight: "800",
-    lineHeight: 25
-  },
-  actionRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 16,
-    justifyContent: "center",
-    marginTop: 22
-  },
-  roundAction: {
-    alignItems: "center",
-    borderRadius: 999,
-    height: 64,
-    justifyContent: "center",
-    shadowColor: "#000",
-    shadowOffset: { height: 4, width: 0 },
-    shadowOpacity: 0.12,
-    shadowRadius: 10,
-    width: 64
-  },
-  passAction: {
-    backgroundColor: "#ffffff"
-  },
-  starAction: {
-    backgroundColor: palette.gold
-  },
-  likeAction: {
-    backgroundColor: palette.coral
-  },
-  listScreen: {
-    paddingBottom: 110
-  },
-  screenTitle: {
-    color: palette.ink,
-    fontSize: 30,
-    fontWeight: "900",
-    marginTop: 10
-  },
-  subtle: {
-    color: palette.muted,
-    fontSize: 13,
-    lineHeight: 19
-  },
-  matchRow: {
-    alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: palette.line,
-    borderRadius: 8,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    marginTop: 14,
-    padding: 12
-  },
-  avatar: {
-    borderRadius: 8,
-    height: 58,
-    overflow: "hidden",
-    width: 58
-  },
-  matchText: {
-    flex: 1
-  },
-  matchName: {
-    color: palette.ink,
-    fontSize: 16,
-    fontWeight: "900"
-  },
-  unread: {
-    alignItems: "center",
-    backgroundColor: palette.coral,
-    borderRadius: 999,
-    height: 25,
-    justifyContent: "center",
-    width: 25
-  },
-  unreadText: {
-    color: palette.paper,
-    fontSize: 12,
-    fontWeight: "900"
-  },
-  chatScreen: {
-    flex: 1,
-    paddingBottom: 78
-  },
-  chatHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 12,
-    marginBottom: 12
-  },
-  conversationTip: {
-    alignItems: "flex-start",
-    backgroundColor: "#ffffff",
-    borderColor: palette.line,
-    borderRadius: 8,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 8,
-    padding: 12
-  },
-  tipText: {
-    color: palette.ink,
-    flex: 1,
-    fontSize: 13,
-    fontWeight: "700",
-    lineHeight: 19
-  },
-  messages: {
-    gap: 10,
-    paddingVertical: 16
-  },
-  messageBubble: {
-    borderRadius: 8,
-    maxWidth: "82%",
-    paddingHorizontal: 13,
-    paddingVertical: 10
-  },
-  myMessage: {
-    alignSelf: "flex-end",
-    backgroundColor: palette.ink
-  },
-  theirMessage: {
-    alignSelf: "flex-start",
-    backgroundColor: "#ffffff",
-    borderColor: palette.line,
-    borderWidth: 1
-  },
-  messageText: {
-    color: palette.ink,
-    fontSize: 15,
-    lineHeight: 21
-  },
-  myMessageText: {
-    color: palette.paper
-  },
-  composer: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 10,
-    paddingBottom: 8
-  },
-  composerInput: {
-    backgroundColor: "#ffffff",
-    borderColor: palette.line,
-    borderRadius: 8,
-    borderWidth: 1,
-    flex: 1,
-    minHeight: 48,
-    paddingHorizontal: 14
-  },
-  sendButton: {
-    alignItems: "center",
-    backgroundColor: palette.teal,
-    borderRadius: 8,
-    height: 48,
-    justifyContent: "center",
-    width: 48
-  },
-  profileScreen: {
-    paddingBottom: 110
-  },
-  profilePanel: {
-    marginTop: 14
-  },
-  strengthTrack: {
-    backgroundColor: "#ffffff",
-    borderRadius: 999,
-    height: 12,
-    overflow: "hidden"
-  },
-  strengthFill: {
-    backgroundColor: palette.teal,
-    height: 12,
-    width: "76%"
-  },
-  safetyGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginTop: 18
-  },
-  safetyItem: {
-    alignItems: "center",
-    backgroundColor: "#ffffff",
-    borderColor: palette.line,
-    borderRadius: 8,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 8,
-    minHeight: 48,
-    paddingHorizontal: 12,
-    width: "48%"
-  },
-  safetyText: {
-    color: palette.ink,
-    flex: 1,
-    fontSize: 12,
-    fontWeight: "800"
   },
   tabBar: {
     alignItems: "center",
@@ -1048,18 +740,28 @@ const styles = StyleSheet.create({
     position: "absolute",
     width: "100%"
   },
-  tabButton: {
-    alignItems: "center",
+  emptyDiscover: {
     flex: 1,
-    gap: 3,
-    justifyContent: "center"
+    justifyContent: "center",
+    alignItems: "center",
+    paddingBottom: 110,
+    gap: 12
   },
-  tabLabel: {
+  emptyDiscoverText: {
     color: palette.muted,
-    fontSize: 11,
-    fontWeight: "800"
+    fontSize: 16,
+    fontWeight: "700"
   },
-  tabLabelActive: {
-    color: palette.coral
+  refreshBtn: {
+    backgroundColor: palette.ink,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 8,
+    marginTop: 8
+  },
+  refreshBtnText: {
+    color: palette.paper,
+    fontSize: 14,
+    fontWeight: "800"
   }
 });
